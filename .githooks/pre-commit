@@ -1,0 +1,77 @@
+#!/bin/bash
+# Auto-increment plugin versions on commit.
+#
+#   - Editing an existing plugin's files bumps that plugin's patch version
+#     (writing-style/.claude-plugin/plugin.json: 0.2.0 -> 0.2.1). This is what
+#     invalidates an installed plugin's cache so Claude Code reloads it.
+#   - Adding a new plugin bumps the marketplace manifest's minor version
+#     (.claude-plugin/marketplace.json: 0.2.0 -> 0.3.0), once per new plugin.
+#
+# Enable in a fresh clone with:  git config core.hooksPath .githooks
+
+repo_root=$(git rev-parse --show-toplevel) || exit 0
+cd "$repo_root" || exit 0
+
+staged_all=$(git diff --cached --name-only --diff-filter=ACMR)
+staged_added=$(git diff --cached --name-only --diff-filter=A)
+[ -z "$staged_all" ] && exit 0
+
+read_version() {
+  grep -Eo '"version"[[:space:]]*:[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' "$1" \
+    | head -1 | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1
+}
+
+set_version() { # <file> <new-version>
+  if sed --version >/dev/null 2>&1; then
+    sed -i -E "s/(\"version\"[[:space:]]*:[[:space:]]*\")[0-9]+\.[0-9]+\.[0-9]+(\")/\1$2\2/" "$1"
+  else
+    sed -i '' -E "s/(\"version\"[[:space:]]*:[[:space:]]*\")[0-9]+\.[0-9]+\.[0-9]+(\")/\1$2\2/" "$1"
+  fi
+}
+
+bump() { # <version> <patch|minor>
+  local M=${1%%.*} rest=${1#*.}
+  local m=${rest%%.*} p=${rest#*.}
+  if [ "$2" = minor ]; then m=$((m + 1)); p=0; else p=$((p + 1)); fi
+  echo "$M.$m.$p"
+}
+
+new_plugin_count=0
+
+while IFS= read -r manifest; do
+  [ -z "$manifest" ] && continue
+  rel=${manifest#./}
+  plugin_dir=$(dirname "$(dirname "$rel")")
+
+  # A brand-new plugin: its plugin.json is being added this commit. Leave its
+  # authored version alone; the marketplace minor bump below covers it.
+  if printf '%s\n' "$staged_added" | grep -qx "$rel"; then
+    new_plugin_count=$((new_plugin_count + 1))
+    continue
+  fi
+
+  # Existing plugin whose files changed -> patch bump.
+  if printf '%s\n' "$staged_all" | grep -q "^${plugin_dir}/"; then
+    cur=$(read_version "$manifest")
+    [ -z "$cur" ] && continue
+    newv=$(bump "$cur" patch)
+    set_version "$manifest" "$newv"
+    git add "$manifest"
+    echo "pre-commit: $plugin_dir $cur -> $newv (patch)"
+  fi
+done < <(find . -path '*/.claude-plugin/plugin.json' -not -path './.git/*')
+
+if [ "$new_plugin_count" -gt 0 ]; then
+  mkt=.claude-plugin/marketplace.json
+  cur=$(read_version "$mkt")
+  if [ -n "$cur" ]; then
+    newv=$cur
+    i=0
+    while [ "$i" -lt "$new_plugin_count" ]; do newv=$(bump "$newv" minor); i=$((i + 1)); done
+    set_version "$mkt" "$newv"
+    git add "$mkt"
+    echo "pre-commit: +$new_plugin_count plugin(s), marketplace $cur -> $newv (minor)"
+  fi
+fi
+
+exit 0

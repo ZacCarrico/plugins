@@ -1,0 +1,10 @@
+{
+  "name": "tmux",
+  "version": "0.1.0",
+  "description": "tmux helpers for Claude Code, starting with opening a file in neovim in a new split pane.",
+  "author": {
+    "name": "Zac Carrico",
+    "email": "z.carrico@gmail.com"
+  },
+  "keywords": ["tmux", "neovim", "terminal", "pane", "split"]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "plugins",
+  "version": "0.2.0",
+  "owner": {
+    "name": "Zac Carrico",
+    "email": "z.carrico@gmail.com"
+  },
+  "plugins": [
+    {
+      "name": "tmux",
+      "source": "./tmux",
+      "description": "tmux helper skills, e.g. opening a file in neovim in a new split pane."
+    }
+  ]
+}
